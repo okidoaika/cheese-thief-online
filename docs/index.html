@@ -1,0 +1,787 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>チーズは誰が食べた？ オンライン（GitHub Pages / P2P版）</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; font-family: "Hiragino Sans", "Noto Sans JP", sans-serif; background: #17142b; color: #f5f0e1; }
+header { padding: 16px 20px; background: #241f45; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+header h1 { font-size: 20px; margin: 0; }
+header h1 span { color: #ffcf4d; font-size: 14px; }
+main { max-width: 720px; margin: 0 auto; padding: 16px; }
+.card { background: #262150; border: 1px solid #3d3577; border-radius: 14px; padding: 18px; margin-bottom: 16px; }
+.hidden { display: none !important; }
+button { background: #3d3577; color: #fff; border: none; border-radius: 10px; padding: 10px 16px; font-size: 15px; cursor: pointer; }
+button:hover { background: #4d4494; }
+button.primary { background: #e8a812; color: #241a00; font-weight: bold; }
+button.primary:hover { background: #ffbe2e; }
+button.mini { padding: 4px 10px; font-size: 12px; }
+button.selected { outline: 3px solid #ffcf4d; }
+input { background: #17142b; color: #fff; border: 1px solid #554da0; border-radius: 8px; padding: 9px 12px; font-size: 15px; width: 100%; margin-top: 4px; }
+label { display: block; margin: 10px 0; }
+label.check { display: flex; gap: 8px; align-items: center; }
+label.check input { width: auto; margin: 0; }
+.row { display: flex; gap: 8px; margin: 10px 0; }
+.row.wrap { flex-wrap: wrap; }
+.row input { flex: 1; margin: 0; }
+.players { list-style: none; padding: 0; }
+.players li { background: #17142b; border-radius: 8px; padding: 8px 12px; margin: 6px 0; }
+.big { font-size: 20px; font-weight: bold; }
+.lead { line-height: 1.7; }
+.hint { color: #b9b2e0; font-size: 13px; }
+.error { color: #ff8a8a; min-height: 1em; }
+.notice { color: #ffcf4d; font-weight: bold; }
+.role-card { font-size: 28px; text-align: center; background: #17142b; border: 2px dashed #e8a812; border-radius: 14px; padding: 28px 10px; margin: 12px 0; }
+.logbox { margin-top: 14px; font-size: 14px; color: #ffcf4d; white-space: pre-line; }
+#chatLog { height: 180px; overflow-y: auto; background: #17142b; border-radius: 8px; padding: 10px; font-size: 14px; line-height: 1.6; }
+#chatLog .system { color: #b9b2e0; font-style: italic; }
+.rules { line-height: 1.8; font-size: 14px; }
+table { border-collapse: collapse; width: 100%; margin-top: 10px; }
+th, td { border: 1px solid #3d3577; padding: 6px 10px; text-align: left; font-size: 14px; }
+hr { border-color: #3d3577; }
+</style>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+</head>
+<body>
+<header>
+  <h1>🧀 チーズは誰が食べた？ <span>オンライン</span></h1>
+  <div id="roomInfo" class="hidden">
+    ルームコード <strong id="roomCode"></strong>
+    <button id="copyLinkBtn" class="mini">招待リンクをコピー</button>
+  </div>
+</header>
+
+<main>
+  <!-- 入室前 -->
+  <section id="view-home" class="card">
+    <p class="lead">ねぼすけネズミに紛れたチーズドロボーを探す、4〜8人の正体隠匿ゲーム。部屋を作って招待リンクを送れば、URLを知っている人同士で遊べます。</p>
+    <p class="notice">⚠️ この版はホストのブラウザがサーバー役です。ホストが部屋を閉じると終了します。ホストは対戦中タブを閉じないでください。</p>
+    <label>あなたの名前 <input id="nameInput" maxlength="16" placeholder="例：kodai"></label>
+    <div class="row">
+      <button id="createBtn" class="primary">部屋を作る</button>
+    </div>
+    <hr>
+    <label>ルームコード <input id="codeInput" maxlength="4" placeholder="ABCD" style="text-transform:uppercase"></label>
+    <div class="row"><button id="joinBtn">コードで参加する</button></div>
+    <p id="homeError" class="error"></p>
+    <details class="rules">
+      <summary>ルール（かんたん）</summary>
+      <ul>
+        <li>1人だけが<strong>チーズドロボー</strong>、他は<strong>ねぼすけ</strong>。役職は自分だけが見えます。</li>
+        <li>ダイスの出目が「夜に起きる時刻（1〜6時）」になります。</li>
+        <li>夜、その時刻になった人だけ目を開けます（画面が切り替わります）。ドロボーは必ずチーズを盗みます。</li>
+        <li>1人だけで起きたねぼすけは、誰か1人のダイスをこっそり覗けます。2人以上で起きたら何もできません。</li>
+        <li>ドロボーが盗む瞬間を見たねぼすけは、ドロボーの<strong>仲間</strong>になります（5人以上）。</li>
+        <li>朝になったら議論して投票。ドロボーを当てればねぼすけ側、外せばドロボー側の勝ちです。</li>
+        <li>6人以上では「おちょうしもの」（最多票を集めると単独勝ち）を入れることもできます。</li>
+      </ul>
+    </details>
+  </section>
+
+  <!-- ロビー -->
+  <section id="view-lobby" class="card hidden">
+    <h2>ロビー</h2>
+    <p>招待リンクかルームコードを友だちに送ってください（4〜8人）。</p>
+    <ul id="playerList" class="players"></ul>
+    <div id="hostControls" class="hidden">
+      <label class="check"><input type="checkbox" id="ochouCheck"> おちょうしものルールを使う（6人以上）</label>
+      <div class="row">
+        <button id="addBotBtn">ボットを追加</button>
+        <button id="removeBotsBtn">ボットを全て外す</button>
+      </div>
+      <div class="row"><button id="startBtn" class="primary">ゲーム開始</button></div>
+      <p class="hint">人数が足りないときはボットで埋められます。</p>
+    </div>
+    <p id="waitHost" class="hint">ホストがゲームを開始するのを待っています…</p>
+  </section>
+
+  <!-- 配布確認 -->
+  <section id="view-deal" class="card hidden">
+    <h2>あなたの役職</h2>
+    <div id="roleCard" class="role-card"></div>
+    <p id="diceInfo" class="big"></p>
+    <p>ダイスの出目が、夜にあなたが起きる時刻です。他の人には見えていません。</p>
+    <button id="confirmBtn" class="primary">確認した（夜へ進む）</button>
+    <p id="confirmWait" class="hint"></p>
+  </section>
+
+  <!-- 夜 -->
+  <section id="view-night" class="card hidden">
+    <h2 id="nightTitle">🌙 夜</h2>
+    <div id="sleepView">
+      <p class="big">💤 寝ています…</p>
+      <p id="sleepHour"></p>
+      <p>自分の時刻になったら画面が切り替わります。</p>
+    </div>
+    <div id="wakeView" class="hidden">
+      <p class="big" id="wakeHour"></p>
+      <p id="coAwakeInfo"></p>
+      <p id="cheeseInfo" class="big"></p>
+      <div id="thiefAction" class="hidden">
+        <p>あなたはチーズドロボー。今すぐチーズを盗んでください（必須）。</p>
+        <button id="stealBtn" class="primary">🧀 チーズを盗む</button>
+      </div>
+      <div id="peekAction" class="hidden">
+        <p>あなた1人だけが起きています。誰か1人のダイスを覗けます。</p>
+        <div id="peekChoices" class="row wrap"></div>
+        <button id="peekSkipBtn">覗かずに目を閉じる</button>
+      </div>
+      <div id="multiAction" class="hidden">
+        <p>複数人で起きているので、アクションはできません。</p>
+        <button id="multiDoneBtn" class="primary">目を閉じる</button>
+      </div>
+      <p id="peekResult" class="notice"></p>
+    </div>
+    <div id="myPeekLog" class="logbox"></div>
+  </section>
+
+  <!-- 仲間選び -->
+  <section id="view-follower" class="card hidden">
+    <h2>ドロボーの仲間選び</h2>
+    <p id="followerText"></p>
+    <div id="followerChoices" class="row wrap"></div>
+  </section>
+
+  <!-- 議論 -->
+  <section id="view-discussion" class="card hidden">
+    <h2>☀️ 朝 — 議論タイム</h2>
+    <p class="big">チーズが消えている…！</p>
+    <p>残り時間 <strong id="discTimer">3:00</strong> ／ 何時に起きたか、チーズがあったか、覗いたダイスなどを話し合ってください。下のチャットも使えます。</p>
+    <div id="discInfo"></div>
+    <button id="skipDiscBtn" class="hidden">ホスト：投票へ進む</button>
+  </section>
+
+  <!-- 投票 -->
+  <section id="view-voting" class="card hidden">
+    <h2>🗳️ 投票</h2>
+    <p id="voteInfo"></p>
+    <div id="voteChoices" class="row wrap"></div>
+    <p id="voteWait" class="hint"></p>
+  </section>
+
+  <!-- 結果 -->
+  <section id="view-result" class="card hidden">
+    <h2>結果</h2>
+    <p id="resultReason" class="big"></p>
+    <div id="resultDetail"></div>
+    <button id="againBtn" class="primary hidden">ホスト：ロビーに戻る</button>
+  </section>
+
+  <p id="notice" class="notice"></p>
+  <p id="gameError" class="error"></p>
+
+  <!-- チャット -->
+  <section id="chatBox" class="card hidden">
+    <h3>チャット</h3>
+    <div id="chatLog"></div>
+    <div class="row">
+      <input id="chatInput" maxlength="200" placeholder="メッセージを入力">
+      <button id="chatSendBtn">送信</button>
+    </div>
+  </section>
+</main>
+<script>
+'use strict';
+/*
+ * チーズは誰が食べた？ (Cheese Thief) オンライン版 — GitHub Pages / P2P版
+ * GitHub Pages は静的配信のみで Node サーバーを動かせないため、
+ * PeerJS (WebRTC) でホストのブラウザが権威サーバー役を務める。
+ * プロトコルと状態の形は Node/WebSocket 版 (server.js / public/client.js) と同一。
+ * ホストの Peer ID: cheese-thief-online-v1-<ルームコード4文字>
+ */
+const PEER_PREFIX = 'cheese-thief-online-v1-';
+const $ = (id) => document.getElementById(id);
+
+let mode = null; // 'host' | 'guest'
+let peer = null;
+let guestConn = null;
+let myId = null, roomCode = null, lastState = null;
+
+/* ============ 送受信の振り分け ============ */
+// UI からの送信: ホストなら自室のエンジンへ直接、ゲストならホストへ PeerJS で送る
+function send(obj) {
+  if (mode === 'host' && room && hostPlayer) hostReceive(hostPlayer, obj);
+  else if (guestConn && guestConn.open) guestConn.send(obj);
+}
+// 受信 (ゲスト: ホストから / ホスト: 自分のエンジンからローカル配送)
+function handleIncoming(msg) {
+  if (!msg || !msg.type) return;
+  if (msg.type === 'joined') { myId = msg.playerId; roomCode = msg.code; onJoined(); }
+  else if (msg.type === 'state') { lastState = msg.state; render(msg.state); }
+  else if (msg.type === 'chat') renderChat(msg.chatLog);
+  else if (msg.type === 'error') showError(msg.text);
+  else if (msg.type === 'notice') { $('notice').textContent = msg.text; alert(msg.text); }
+}
+function showError(text) { $('homeError').textContent = text; $('gameError').textContent = text; }
+function peerErrorText(err) {
+  if (err && err.type === 'peer-unavailable') return 'そのルームコードの部屋が見つかりませんでした（ホストが見つかりません）。';
+  if (err && err.type === 'unavailable-id') return 'そのルームコードは使用中でした。もう一度「部屋を作る」を押してください。';
+  if (err && err.type === 'network') return 'PeerJSのシグナリングサーバーに接続できませんでした。通信環境を確認してもう一度お試しください。';
+  return '接続エラーが発生しました' + (err && err.type ? `（${err.type}）` : '') + '。もう一度お試しください。';
+}
+
+function onJoined() {
+  $('roomInfo').classList.remove('hidden');
+  $('roomCode').textContent = roomCode;
+  $('chatBox').classList.remove('hidden');
+  const url = new URL(location.href); url.searchParams.set('room', roomCode);
+  history.replaceState(null, '', url);
+}
+$('copyLinkBtn').onclick = () => {
+  const url = new URL(location.href); url.searchParams.set('room', roomCode);
+  navigator.clipboard.writeText(url.toString()).then(() => { $('notice').textContent = '招待リンクをコピーしました。このURLを友だちに送ってください。'; });
+};
+
+/* ============ 画面描画 (public/client.js と同一) ============ */
+const VIEWS = ['home', 'lobby', 'deal', 'night', 'follower', 'discussion', 'voting', 'result'];
+function show(view) { for (const v of VIEWS) $('view-' + v).classList.toggle('hidden', v !== view); }
+
+const ROLE_LABEL = { thief: '🧀 チーズドロボー', sleepyhead: '💤 ねぼすけ', ochoushimono: '🎭 おちょうしもの' };
+
+function render(s) {
+  $('gameError').textContent = '';
+  if (s.phase === 'lobby') {
+    show('lobby');
+    $('playerList').innerHTML = s.players.map((p) => `<li>${p.bot ? '🤖' : '🐭'} ${escapeHtml(p.name)} ${p.id === s.me.id ? '（あなた）' : ''}${!p.connected ? '（切断中）' : ''}</li>`).join('') + `<li class="hint">${s.players.length} / 8人（4人から開始できます）</li>`;
+    $('hostControls').classList.toggle('hidden', !s.isHost);
+    $('waitHost').classList.toggle('hidden', s.isHost);
+    return;
+  }
+  if (s.phase === 'deal') {
+    show('deal');
+    $('roleCard').textContent = ROLE_LABEL[s.me.role] || s.me.role;
+    if (s.me.follower) $('roleCard').textContent += '（仲間）';
+    $('diceInfo').textContent = `🎲 あなたのダイス： ${s.me.dice}（${s.me.dice}時に起きます）`;
+    const done = s.players.filter((p) => p.confirmed).length;
+    $('confirmWait').textContent = `確認済み ${done} / ${s.players.length}人。全員が確認すると夜が始まります。`;
+    $('confirmBtn').disabled = s.me.confirmed;
+    return;
+  }
+  if (s.phase === 'night') {
+    show('night');
+    const n = s.night;
+    $('nightTitle').textContent = `🌙 夜 — 現在 ${n.hour}時`;
+    $('sleepView').classList.toggle('hidden', n.iAmAwake);
+    $('wakeView').classList.toggle('hidden', !n.iAmAwake);
+    $('sleepHour').textContent = `司会「${n.hour}時です」。あなたは ${s.me.dice}時に起きます。`;
+    if (n.iAmAwake) {
+      $('wakeHour').textContent = `👀 ${n.hour}時 — 目を開けました`;
+      $('coAwakeInfo').textContent = n.coAwake.length ? `一緒に起きている人： ${n.coAwake.map((p) => p.name).join('、')}` : '起きているのはあなただけです。';
+      $('cheeseInfo').textContent = n.cheesePresent ? '🧀 チーズはまだあります' : 'チーズはもうありません…！';
+      $('thiefAction').classList.toggle('hidden', !(n.iAmThief && n.cheesePresent && !n.acted));
+      if (n.iAmThief && !n.cheesePresent) $('thiefAction').classList.add('hidden');
+      const showPeek = n.canPeek && !n.acted;
+      $('peekAction').classList.toggle('hidden', !showPeek);
+      if (showPeek) {
+        $('peekChoices').innerHTML = '';
+        for (const c of n.peekChoices) {
+          const b = document.createElement('button');
+          b.textContent = `${c.name} のダイスを覗く`;
+          b.onclick = () => send({ type: 'nightAction', action: 'peek', targetId: c.id });
+          $('peekChoices').appendChild(b);
+        }
+      }
+      const showMulti = !n.iAmThief && !n.canPeek && !n.acted;
+      $('multiAction').classList.toggle('hidden', !showMulti);
+      if (n.acted) { $('thiefAction').classList.add('hidden'); $('peekAction').classList.add('hidden'); $('multiAction').classList.add('hidden'); $('peekResult').textContent = '行動しました。目を閉じて次の時刻を待ちます。'; }
+      else $('peekResult').textContent = '';
+    }
+    $('myPeekLog').textContent = s.me.peekLog.length ? '🔍 覗いた記録\n' + s.me.peekLog.map((l) => `${l.targetName} のダイスは ${l.dice}`).join('\n') : '';
+    return;
+  }
+  if (s.phase === 'follower') {
+    show('follower');
+    if (s.followerPick) {
+      $('followerText').textContent = 'チーズを盗むところを目撃されました。目撃者の中から仲間にする人を1人選んでください。';
+      $('followerChoices').innerHTML = '';
+      for (const c of s.followerPick.choices) {
+        const b = document.createElement('button');
+        b.textContent = `${c.name} を仲間にする`;
+        b.onclick = () => send({ type: 'pickFollower', targetId: c.id });
+        $('followerChoices').appendChild(b);
+      }
+    } else {
+      $('followerText').textContent = 'ドロボーが仲間を選んでいます…';
+      $('followerChoices').innerHTML = '';
+    }
+    return;
+  }
+  if (s.phase === 'discussion') {
+    show('discussion');
+    const m = Math.floor(s.discussionSec / 60), sec = String(s.discussionSec % 60).padStart(2, '0');
+    $('discTimer').textContent = `${m}:${sec}`;
+    let info = `あなたの役職： ${ROLE_LABEL[s.me.role]}${s.me.follower ? '（ドロボーの仲間）' : ''} ／ ダイス： ${s.me.dice}時`;
+    if (s.me.peekLog.length) info += '\n覗いた記録： ' + s.me.peekLog.map((l) => `${l.targetName}=${l.dice}`).join('、');
+    $('discInfo').innerText = info;
+    $('skipDiscBtn').classList.toggle('hidden', !s.isHost);
+    return;
+  }
+  if (s.phase === 'voting') {
+    show('voting');
+    const v = s.voting;
+    $('voteInfo').textContent = v.runoffTargets ? `決選投票です。対象： ${v.runoffTargets.map((t) => t.name).join(' / ')}` : 'チーズドロボーだと思う人を1人選んでください。';
+    $('voteChoices').innerHTML = '';
+    for (const c of v.choices) {
+      const b = document.createElement('button');
+      b.textContent = c.name;
+      if (s.me.myVote === c.id) b.classList.add('selected');
+      b.onclick = () => send({ type: 'vote', targetId: c.id });
+      $('voteChoices').appendChild(b);
+    }
+    $('voteWait').textContent = `投票済み ${v.cast} / ${v.total}人`;
+    return;
+  }
+  if (s.phase === 'result') {
+    show('result');
+    const r = s.result;
+    const winLabel = { sleepyheads: '💤 ねぼすけチームの勝利', thief: '🧀 ドロボーチームの勝利', ochoushimono: '🎭 おちょうしものの単独勝利' }[r.winner];
+    $('resultReason').textContent = `${winLabel} — ${r.reason}`;
+    let html = `<p>チーズが盗まれた時刻： ${s.stolenAtHour}時</p>`;
+    html += '<table><tr><th>名前</th><th>役職</th><th>ダイス</th><th>仲間</th><th>得票</th></tr>';
+    for (const p of s.players) {
+      const tally = r.tally.find((t) => t.name === p.name);
+      html += `<tr><td>${escapeHtml(p.name)}</td><td>${ROLE_LABEL[p.role] || p.role}</td><td>${p.dice}時</td><td>${p.follower ? '○' : ''}</td><td>${tally ? tally.count : 0}</td></tr>`;
+    }
+    html += '</table>';
+    $('resultDetail').innerHTML = html;
+    $('againBtn').classList.toggle('hidden', !s.isHost);
+    return;
+  }
+  show('home');
+}
+
+function renderChat(log) {
+  $('chatLog').innerHTML = log.map((m) => m.system ? `<div class="system">${escapeHtml(m.text)}</div>` : `<div><strong>${escapeHtml(m.name)}</strong>： ${escapeHtml(m.text)}</div>`).join('');
+  $('chatLog').scrollTop = $('chatLog').scrollHeight;
+}
+function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+/* ================================================================
+ * ホスト側ゲームエンジン (server.js の移植)
+ * プレイヤーの conn が PeerJS の DataConnection、ホスト本人は isLocal。
+ * ================================================================ */
+let room = null;
+let hostPlayer = null;
+let nextPlayerId = 1;
+
+const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+function makeCode() {
+  return Array.from({ length: 4 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
+}
+const rnd = (n) => Math.floor(Math.random() * n);
+const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+function newRoom(code, hostId) {
+  return {
+    code, hostId, phase: 'lobby', // lobby | deal | night | follower | discussion | voting | result
+    players: [], // {id,name,conn,isLocal,bot,role,dice,follower,confirmed,peekLog:[]}
+    useOchoushimono: false,
+    cheesePresent: true, stolenAtHour: null, witnesses: [],
+    hour: 0, hourActed: new Set(), hourTimer: null, phaseTimer: null,
+    discussionSec: 180, votes: new Map(), runoff: null, result: null,
+    chatLog: [],
+  };
+}
+
+function sendTo(p, obj) {
+  if (!p || p.bot) return;
+  if (p.isLocal) handleIncoming(obj);
+  else if (p.conn && p.conn.open) { try { p.conn.send(obj); } catch (e) { /* 切断直後などは無視 */ } }
+}
+function broadcastState(r) {
+  for (const p of r.players) if (!p.bot) sendTo(p, { type: 'state', state: publicState(r, p) });
+}
+function broadcastChat(r) {
+  for (const p of r.players) if (!p.bot) sendTo(p, { type: 'chat', chatLog: r.chatLog.slice(-80) });
+}
+function pushChat(r, name, text, system = false) {
+  r.chatLog.push({ name, text, system, at: Date.now() });
+  if (r.chatLog.length > 200) r.chatLog.shift();
+  broadcastChat(r);
+}
+
+function awakePlayers(r) { return r.players.filter((p) => p.dice === r.hour); }
+
+function publicState(r, me) {
+  const awake = r.phase === 'night' ? awakePlayers(r) : [];
+  const iAmAwake = awake.some((p) => p.id === me.id);
+  const coAwake = iAmAwake ? awake.filter((p) => p.id !== me.id).map((p) => ({ id: p.id, name: p.name })) : [];
+  const soloSleepyhead = iAmAwake && awake.length === 1 && me.role === 'sleepyhead';
+  const revealed = r.phase === 'result';
+  return {
+    code: r.code, phase: r.phase, isHost: r.hostId === me.id,
+    useOchoushimono: r.useOchoushimono,
+    players: r.players.map((p) => ({
+      id: p.id, name: p.name, bot: p.bot, connected: p.bot || p.isLocal || !!(p.conn && p.conn.open),
+      confirmed: !!p.confirmed, hasVoted: r.votes.has(p.id),
+      role: revealed ? p.role : undefined,
+      dice: revealed ? p.dice : undefined,
+      follower: revealed ? !!p.follower : undefined,
+    })),
+    me: {
+      id: me.id, name: me.name,
+      role: ['deal', 'night', 'follower', 'discussion', 'voting', 'result'].includes(r.phase) ? me.role : null,
+      dice: ['deal', 'night', 'follower', 'discussion', 'voting', 'result'].includes(r.phase) ? me.dice : null,
+      follower: !!me.follower, confirmed: !!me.confirmed,
+      peekLog: me.peekLog || [], myVote: r.votes.get(me.id) || null,
+    },
+    night: r.phase === 'night' ? {
+      hour: r.hour, iAmAwake, coAwake,
+      cheesePresent: iAmAwake ? r.cheesePresent : null,
+      canPeek: soloSleepyhead, iAmThief: iAmAwake && me.role === 'thief',
+      acted: r.hourActed.has(me.id),
+      peekChoices: soloSleepyhead ? r.players.filter((p) => p.id !== me.id).map((p) => ({ id: p.id, name: p.name })) : [],
+    } : null,
+    followerPick: r.phase === 'follower' && me.role === 'thief'
+      ? { choices: r.witnesses.map((id) => { const p = r.players.find((x) => x.id === id); return { id, name: p ? p.name : '?' }; }) }
+      : null,
+    discussionSec: r.discussionSec,
+    voting: r.phase === 'voting' ? {
+      cast: r.votes.size, total: r.players.length,
+      runoffTargets: r.runoff ? r.runoff.map((id) => { const p = r.players.find((x) => x.id === id); return { id, name: p ? p.name : '?' }; }) : null,
+      choices: r.players.filter((p) => p.id !== me.id && (!r.runoff || r.runoff.includes(p.id))).map((p) => ({ id: p.id, name: p.name })),
+    } : null,
+    result: revealed ? r.result : null,
+    stolenAtHour: revealed ? r.stolenAtHour : null,
+  };
+}
+
+/* ---------------- ゲーム進行 (server.js と同一ロジック) ---------------- */
+
+function startGame(r, useOchou) {
+  const n = r.players.length;
+  r.useOchoushimono = !!useOchou && n >= 6;
+  const roles = ['thief'];
+  if (r.useOchoushimono) roles.push('ochoushimono');
+  while (roles.length < n) roles.push('sleepyhead');
+  shuffle(roles);
+  r.players.forEach((p, i) => {
+    p.role = roles[i]; p.dice = 1 + rnd(6); p.follower = false;
+    p.confirmed = p.bot; p.peekLog = [];
+  });
+  r.cheesePresent = true; r.stolenAtHour = null; r.witnesses = [];
+  r.votes.clear(); r.runoff = null; r.result = null; r.phase = 'deal';
+  pushChat(r, 'システム', '役職とダイスが配られました。自分のカードを確認してください。', true);
+  broadcastState(r);
+  if (r.players.every((p) => p.confirmed)) beginNight(r);
+}
+
+function beginNight(r) {
+  r.phase = 'night'; r.hour = 0;
+  pushChat(r, 'システム', '夜になりました。みんな目を閉じて…（画面の指示に従ってください）', true);
+  advanceHour(r);
+}
+
+function advanceHour(r) {
+  clearTimeout(r.hourTimer);
+  r.hour += 1; r.hourActed = new Set();
+  if (r.hour > 6) return endNight(r);
+  broadcastState(r);
+  // ボットの行動
+  for (const p of awakePlayers(r)) {
+    if (!p.bot) continue;
+    setTimeout(() => {
+      if (room !== r || r.phase !== 'night' || r.hourActed.has(p.id)) return;
+      if (p.role === 'thief') doSteal(r, p);
+      else if (awakePlayers(r).length === 1) {
+        const targets = r.players.filter((x) => x.id !== p.id);
+        const t = targets[rnd(targets.length)];
+        p.peekLog.push({ targetName: t.name, dice: t.dice });
+      }
+      r.hourActed.add(p.id); checkHourDone(r);
+    }, 1200 + rnd(1500));
+  }
+  r.hourTimer = setTimeout(() => resolveHour(r), awakePlayers(r).length === 0 ? 4000 : 12000);
+}
+
+function resolveHour(r) {
+  if (r.phase !== 'night') return;
+  // ドロボーは必ず盗む (未実行なら自動実行)
+  const thief = awakePlayers(r).find((p) => p.role === 'thief');
+  if (thief && r.cheesePresent) doSteal(r, thief);
+  advanceHour(r);
+}
+
+function checkHourDone(r) {
+  const awake = awakePlayers(r);
+  if (awake.length && awake.every((p) => r.hourActed.has(p.id))) {
+    clearTimeout(r.hourTimer);
+    r.hourTimer = setTimeout(() => advanceHour(r), 1200);
+  }
+  broadcastState(r);
+}
+
+function doSteal(r, thief) {
+  if (!r.cheesePresent) return;
+  r.cheesePresent = false; r.stolenAtHour = r.hour;
+  r.witnesses = awakePlayers(r).filter((p) => p.id !== thief.id && p.role === 'sleepyhead').map((p) => p.id);
+}
+
+function endNight(r) {
+  clearTimeout(r.hourTimer);
+  // 仲間決定
+  if (r.players.length >= 5 && r.witnesses.length === 1) {
+    const w = r.players.find((p) => p.id === r.witnesses[0]);
+    if (w) { w.follower = true; sendTo(w, { type: 'notice', text: 'チーズを盗むところを見てしまった…！ あなたはドロボーの仲間になりました。ドロボーをかばってください。' }); }
+    return beginDiscussion(r);
+  }
+  if (r.players.length >= 5 && r.witnesses.length >= 2) {
+    r.phase = 'follower';
+    broadcastState(r);
+    r.phaseTimer = setTimeout(() => {
+      if (r.phase !== 'follower') return;
+      pickFollower(r, r.witnesses[rnd(r.witnesses.length)]);
+    }, 30000);
+    // ボットのドロボーはランダムに選ぶ
+    const thief = r.players.find((p) => p.role === 'thief');
+    if (thief && thief.bot) setTimeout(() => r.phase === 'follower' && pickFollower(r, r.witnesses[rnd(r.witnesses.length)]), 2000);
+    return;
+  }
+  beginDiscussion(r);
+}
+
+function pickFollower(r, targetId) {
+  clearTimeout(r.phaseTimer);
+  const w = r.players.find((p) => p.id === targetId);
+  if (w) { w.follower = true; sendTo(w, { type: 'notice', text: 'ドロボーに仲間に誘われました…！ あなたはドロボーの仲間です。ドロボーをかばってください。' }); }
+  beginDiscussion(r);
+}
+
+function beginDiscussion(r) {
+  r.phase = 'discussion'; r.discussionSec = 180;
+  pushChat(r, 'システム', '朝になりました。チーズが消えている…！ 3分間議論して、ドロボーを探してください。', true);
+  broadcastState(r);
+  clearInterval(r.phaseTimer);
+  r.phaseTimer = setInterval(() => {
+    r.discussionSec -= 1;
+    if (r.discussionSec <= 0) { clearInterval(r.phaseTimer); beginVoting(r); }
+    else if (r.discussionSec % 15 === 0) broadcastState(r);
+  }, 1000);
+  // ボットの雑談
+  const botLines = ['わたしは3時に起きたけど、チーズはまだあったよ', 'わたしは5時に起きたらもう無かった…', 'なんか怪しい動きなかった？', 'わたしは1人で起きたから、こっそりダイス覗いたよ', 'うーん、誰だろう'];
+  for (const b of r.players.filter((p) => p.bot)) {
+    setTimeout(() => { if (room === r && r.phase === 'discussion') pushChat(r, b.name, botLines[rnd(botLines.length)]); }, 4000 + rnd(20000));
+  }
+}
+
+function beginVoting(r) {
+  clearInterval(r.phaseTimer);
+  r.phase = 'voting'; r.votes.clear();
+  pushChat(r, 'システム', '投票の時間です。チーズドロボーだと思う人を選んでください。', true);
+  for (const b of r.players.filter((p) => p.bot)) {
+    const targets = r.players.filter((x) => x.id !== b.id && (!r.runoff || r.runoff.includes(x.id)));
+    r.votes.set(b.id, targets[rnd(targets.length)].id);
+  }
+  broadcastState(r);
+  if (r.votes.size >= r.players.length) tally(r);
+}
+
+function tally(r) {
+  const counts = new Map();
+  for (const targetId of r.votes.values()) counts.set(targetId, (counts.get(targetId) || 0) + 1);
+  const max = Math.max(...counts.values());
+  const top = [...counts.entries()].filter(([, c]) => c === max).map(([id]) => id);
+  if (top.length > 1 && !r.runoff) {
+    r.runoff = top;
+    pushChat(r, 'システム', `同数票です。決選投票を行います（対象: ${top.map((id) => r.players.find((p) => p.id === id).name).join(' / ')}）`, true);
+    beginVoting(r);
+    return;
+  }
+  if (top.length > 1) { // 決選でも同数 → ドロボー逃げ切り
+    finish(r, null, counts, '決選投票でも同数となり、ドロボーは逃げ切りました。');
+    return;
+  }
+  finish(r, top[0], counts, null);
+}
+
+function finish(r, votedId, counts, note) {
+  r.phase = 'result';
+  const voted = votedId ? r.players.find((p) => p.id === votedId) : null;
+  const thief = r.players.find((p) => p.role === 'thief');
+  let winner, reason;
+  if (voted && voted.role === 'ochoushimono') { winner = 'ochoushimono'; reason = `${voted.name} は「おちょうしもの」でした。最多票を集めたので単独勝利！`; }
+  else if (voted && voted.role === 'thief') { winner = 'sleepyheads'; reason = `${voted.name} がチーズドロボーでした。ねぼすけチームの勝利！`; }
+  else { winner = 'thief'; reason = voted ? `${voted.name} はねぼすけでした…。チーズドロボー（${thief.name}）チームの勝利！` : `${note} チーズドロボー（${thief.name}）チームの勝利！`; }
+  r.result = {
+    winner, reason, votedName: voted ? voted.name : null,
+    tally: [...counts.entries()].map(([id, c]) => ({ name: r.players.find((p) => p.id === id).name, count: c })),
+  };
+  pushChat(r, 'システム', reason, true);
+  broadcastState(r);
+}
+
+/* ---------------- ホスト側の受信処理 (server.js の message ハンドラ移植) ---------------- */
+
+const BOT_NAMES = ['モッツァ', 'チェダー', 'ゴーダ', 'カマン', 'パルミ', 'エメン', 'ブルー'];
+function addBot(r) {
+  const used = new Set(r.players.map((p) => p.name));
+  const name = BOT_NAMES.find((n) => !used.has(n + '(bot)')) || `ボット${r.players.length}`;
+  r.players.push({ id: nextPlayerId++, name: `${name}(bot)`, conn: null, isLocal: false, bot: true, role: null, dice: null, follower: false, confirmed: true, peekLog: [] });
+}
+
+function hostReceive(me, msg) {
+  if (!room || !me || !msg || !msg.type) return;
+  const r = room;
+  try {
+    switch (msg.type) {
+      case 'addBot': if (r.hostId === me.id && r.phase === 'lobby' && r.players.length < 8) { addBot(r); broadcastState(r); } break;
+      case 'removeBots': if (r.hostId === me.id && r.phase === 'lobby') { r.players = r.players.filter((p) => !p.bot); broadcastState(r); } break;
+      case 'start': {
+        if (r.hostId !== me.id || r.phase !== 'lobby') return;
+        if (r.players.length < 4) return sendTo(me, { type: 'error', text: '4人以上必要です。ボットを追加して人数をそろえることもできます。' });
+        startGame(r, msg.useOchoushimono);
+        break;
+      }
+      case 'confirm': if (r.phase === 'deal') { me.confirmed = true; broadcastState(r); if (r.players.every((p) => p.confirmed)) beginNight(r); } break;
+      case 'nightAction': {
+        if (r.phase !== 'night' || me.dice !== r.hour || r.hourActed.has(me.id)) return;
+        if (msg.action === 'steal' && me.role === 'thief') { doSteal(r, me); r.hourActed.add(me.id); }
+        else if (msg.action === 'peek' && me.role === 'sleepyhead' && awakePlayers(r).length === 1) {
+          const t = r.players.find((p) => p.id === msg.targetId);
+          if (t) { me.peekLog.push({ targetName: t.name, dice: t.dice }); sendTo(me, { type: 'notice', text: `${t.name} のダイスは「${t.dice}」でした。` }); }
+          r.hourActed.add(me.id);
+        } else if (msg.action === 'done') { r.hourActed.add(me.id); }
+        else return;
+        checkHourDone(r);
+        break;
+      }
+      case 'pickFollower': if (r.phase === 'follower' && me.role === 'thief' && r.witnesses.includes(msg.targetId)) pickFollower(r, msg.targetId); break;
+      case 'chat': if (msg.text) pushChat(r, me.name, String(msg.text).slice(0, 200)); break;
+      case 'skipDiscussion': if (r.phase === 'discussion' && r.hostId === me.id) beginVoting(r); break;
+      case 'vote': {
+        if (r.phase !== 'voting') return;
+        const t = r.players.find((p) => p.id === msg.targetId);
+        if (!t || t.id === me.id) return;
+        if (r.runoff && !r.runoff.includes(t.id)) return;
+        r.votes.set(me.id, t.id);
+        broadcastState(r);
+        if (r.votes.size >= r.players.length) tally(r);
+        break;
+      }
+      case 'playAgain': if (r.hostId === me.id && r.phase === 'result') { r.phase = 'lobby'; r.players.forEach((p) => { p.role = null; p.dice = null; p.follower = false; p.confirmed = p.bot; p.peekLog = []; }); r.votes.clear(); r.runoff = null; r.result = null; broadcastState(r); } break;
+    }
+  } catch (e) { console.error(e); }
+}
+
+function hostOnGuestDisconnect(p) {
+  if (!room || !p) return;
+  p.conn = null;
+  if (room.phase === 'lobby') {
+    room.players = room.players.filter((x) => x.id !== p.id);
+  }
+  // 対戦中の切断はサーバー版と同様、プレイヤーを残して「切断中」表示にする
+  broadcastState(room);
+}
+
+/* ================================================================
+ * PeerJS 接続まわり
+ * ホスト: Peer ID = cheese-thief-online-v1-<CODE> で待ち受け
+ * ゲスト: 匿名 Peer を作り、ホストの ID へ接続して {type:'join'} を送る
+ * ================================================================ */
+let createAttempts = 0;
+
+function createRoom(name) {
+  mode = 'host';
+  const code = makeCode();
+  const p = new Peer(PEER_PREFIX + code);
+  peer = p;
+  p.on('open', () => {
+    createAttempts = 0;
+    const hostId = nextPlayerId++;
+    room = newRoom(code, hostId);
+    hostPlayer = { id: hostId, name, conn: null, isLocal: true, bot: false, role: null, dice: null, follower: false, confirmed: false, peekLog: [] };
+    room.players.push(hostPlayer);
+    handleIncoming({ type: 'joined', code, playerId: hostId });
+    broadcastState(room);
+  });
+  p.on('connection', (conn) => hostOnConnection(conn));
+  p.on('error', (err) => {
+    if (err && err.type === 'unavailable-id' && createAttempts < 5) {
+      // コードが他のホストと衝突 → 別のコードで再試行
+      createAttempts += 1;
+      try { p.destroy(); } catch (e) {}
+      createRoom(name);
+      return;
+    }
+    showError(peerErrorText(err));
+  });
+}
+
+function hostOnConnection(conn) {
+  let player = null;
+  conn.on('data', (msg) => {
+    if (!room) return;
+    if (!player) {
+      // 最初のメッセージは join のみ受け付ける (server.js の join 処理)
+      if (!msg || msg.type !== 'join') return;
+      if (room.phase !== 'lobby') { try { conn.send({ type: 'error', text: 'その部屋はすでに対戦中です。' }); } catch (e) {} setTimeout(() => { try { conn.close(); } catch (e) {} }, 300); return; }
+      if (room.players.length >= 8) { try { conn.send({ type: 'error', text: 'その部屋は満員（8人）です。' }); } catch (e) {} setTimeout(() => { try { conn.close(); } catch (e) {} }, 300); return; }
+      const id = nextPlayerId++;
+      player = { id, name: String(msg.name || 'プレイヤー').slice(0, 16), conn, isLocal: false, bot: false, role: null, dice: null, follower: false, confirmed: false, peekLog: [] };
+      room.players.push(player);
+      sendTo(player, { type: 'joined', code: room.code, playerId: id });
+      pushChat(room, 'システム', `${player.name} さんが入室しました。`, true);
+      broadcastState(room);
+      return;
+    }
+    hostReceive(player, msg);
+  });
+  conn.on('close', () => { if (player) hostOnGuestDisconnect(player); });
+  conn.on('error', () => { if (player) hostOnGuestDisconnect(player); });
+}
+
+function joinRoom(name, code) {
+  mode = 'guest';
+  const p = new Peer();
+  peer = p;
+  let errorShown = false;
+  const fail = (err) => { if (!errorShown) { errorShown = true; showError(peerErrorText(err)); } };
+  p.on('open', () => {
+    guestConn = p.connect(PEER_PREFIX + code, { reliable: true });
+    guestConn.on('open', () => { guestConn.send({ type: 'join', name }); });
+    guestConn.on('data', (msg) => handleIncoming(msg));
+    guestConn.on('close', () => { showError('ホストとの接続が切れました。ホストが部屋を閉じた可能性があります。ページを再読み込みしてください。'); });
+    guestConn.on('error', (err) => fail(err));
+  });
+  p.on('error', (err) => fail(err));
+  p.on('disconnected', () => { showError('PeerJSのシグナリングサーバーとの接続が切れました。ページを再読み込みしてください。'); });
+}
+
+/* ============ UI イベント ============ */
+$('createBtn').onclick = () => {
+  const name = $('nameInput').value.trim(); if (!name) { $('homeError').textContent = '名前を入力してください。'; return; }
+  localStorage.setItem('ct_name', name);
+  $('homeError').textContent = '';
+  createRoom(name);
+};
+$('joinBtn').onclick = () => {
+  const name = $('nameInput').value.trim(); const code = $('codeInput').value.trim().toUpperCase();
+  if (!name) { $('homeError').textContent = '名前を入力してください。'; return; }
+  if (!code) { $('homeError').textContent = 'ルームコードを入力してください。'; return; }
+  localStorage.setItem('ct_name', name);
+  $('homeError').textContent = '';
+  joinRoom(name, code);
+};
+
+// 招待リンク (?room=XXXX) で開いたらコードを自動入力
+const params = new URLSearchParams(location.search);
+if (params.get('room')) $('codeInput').value = params.get('room').toUpperCase();
+$('nameInput').value = localStorage.getItem('ct_name') || '';
+
+$('addBotBtn').onclick = () => send({ type: 'addBot' });
+$('removeBotsBtn').onclick = () => send({ type: 'removeBots' });
+$('startBtn').onclick = () => send({ type: 'start', useOchoushimono: $('ochouCheck').checked });
+$('confirmBtn').onclick = () => send({ type: 'confirm' });
+$('stealBtn').onclick = () => send({ type: 'nightAction', action: 'steal' });
+$('peekSkipBtn').onclick = () => send({ type: 'nightAction', action: 'done' });
+$('multiDoneBtn').onclick = () => send({ type: 'nightAction', action: 'done' });
+$('skipDiscBtn').onclick = () => send({ type: 'skipDiscussion' });
+$('againBtn').onclick = () => send({ type: 'playAgain' });
+$('chatSendBtn').onclick = sendChat;
+$('chatInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendChat(); });
+function sendChat() { const t = $('chatInput').value.trim(); if (t) { send({ type: 'chat', text: t }); $('chatInput').value = ''; } }
+</script>
+</body>
+</html>
