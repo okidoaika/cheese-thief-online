@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>チーズは誰が食べた？ オンライン</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>🧀 チーズは誰が食べた？ <span>オンライン</span></h1>
+  <div id="roomInfo" class="hidden">
+    ルームコード <strong id="roomCode"></strong>
+    <button id="copyLinkBtn" class="mini">招待リンクをコピー</button>
+  </div>
+</header>
+
+<main>
+  <!-- 入室前 -->
+  <section id="view-home" class="card">
+    <p class="lead">ねぼすけネズミに紛れたチーズドロボーを探す、4〜8人の正体隠匿ゲーム。部屋を作って招待リンクを送れば、URLを知っている人同士で遊べます。</p>
+    <label>あなたの名前 <input id="nameInput" maxlength="16" placeholder="例：kodai"></label>
+    <div class="row">
+      <button id="createBtn" class="primary">部屋を作る</button>
+    </div>
+    <hr>
+    <label>ルームコード <input id="codeInput" maxlength="4" placeholder="ABCD" style="text-transform:uppercase"></label>
+    <div class="row"><button id="joinBtn">コードで参加する</button></div>
+    <p id="homeError" class="error"></p>
+    <details class="rules">
+      <summary>ルール（かんたん）</summary>
+      <ul>
+        <li>1人だけが<strong>チーズドロボー</strong>、他は<strong>ねぼすけ</strong>。役職は自分だけが見えます。</li>
+        <li>ダイスの出目が「夜に起きる時刻（1〜6時）」になります。</li>
+        <li>夜、その時刻になった人だけ目を開けます（画面が切り替わります）。ドロボーは必ずチーズを盗みます。</li>
+        <li>1人だけで起きたねぼすけは、誰か1人のダイスをこっそり覗けます。2人以上で起きたら何もできません。</li>
+        <li>ドロボーが盗む瞬間を見たねぼすけは、ドロボーの<strong>仲間</strong>になります（5人以上）。</li>
+        <li>朝になったら議論して投票。ドロボーを当てればねぼすけ側、外せばドロボー側の勝ちです。</li>
+        <li>6人以上では「おちょうしもの」（最多票を集めると単独勝ち）を入れることもできます。</li>
+      </ul>
+    </details>
+  </section>
+
+  <!-- ロビー -->
+  <section id="view-lobby" class="card hidden">
+    <h2>ロビー</h2>
+    <p>招待リンクかルームコードを友だちに送ってください（4〜8人）。</p>
+    <ul id="playerList" class="players"></ul>
+    <div id="hostControls" class="hidden">
+      <label class="check"><input type="checkbox" id="ochouCheck"> おちょうしものルールを使う（6人以上）</label>
+      <div class="row">
+        <button id="addBotBtn">ボットを追加</button>
+        <button id="removeBotsBtn">ボットを全て外す</button>
+      </div>
+      <div class="row"><button id="startBtn" class="primary">ゲーム開始</button></div>
+      <p class="hint">人数が足りないときはボットで埋められます。</p>
+    </div>
+    <p id="waitHost" class="hint">ホストがゲームを開始するのを待っています…</p>
+  </section>
+
+  <!-- 配布確認 -->
+  <section id="view-deal" class="card hidden">
+    <h2>あなたの役職</h2>
+    <div id="roleCard" class="role-card"></div>
+    <p id="diceInfo" class="big"></p>
+    <p>ダイスの出目が、夜にあなたが起きる時刻です。他の人には見えていません。</p>
+    <button id="confirmBtn" class="primary">確認した（夜へ進む）</button>
+    <p id="confirmWait" class="hint"></p>
+  </section>
+
+  <!-- 夜 -->
+  <section id="view-night" class="card hidden">
+    <h2 id="nightTitle">🌙 夜</h2>
+    <div id="sleepView">
+      <p class="big">💤 寝ています…</p>
+      <p id="sleepHour"></p>
+      <p>自分の時刻になったら画面が切り替わります。</p>
+    </div>
+    <div id="wakeView" class="hidden">
+      <p class="big" id="wakeHour"></p>
+      <p id="coAwakeInfo"></p>
+      <p id="cheeseInfo" class="big"></p>
+      <div id="thiefAction" class="hidden">
+        <p>あなたはチーズドロボー。今すぐチーズを盗んでください（必須）。</p>
+        <button id="stealBtn" class="primary">🧀 チーズを盗む</button>
+      </div>
+      <div id="peekAction" class="hidden">
+        <p>あなた1人だけが起きています。誰か1人のダイスを覗けます。</p>
+        <div id="peekChoices" class="row wrap"></div>
+        <button id="peekSkipBtn">覗かずに目を閉じる</button>
+      </div>
+      <div id="multiAction" class="hidden">
+        <p>複数人で起きているので、アクションはできません。</p>
+        <button id="multiDoneBtn" class="primary">目を閉じる</button>
+      </div>
+      <p id="peekResult" class="notice"></p>
+    </div>
+    <div id="myPeekLog" class="logbox"></div>
+  </section>
+
+  <!-- 仲間選び -->
+  <section id="view-follower" class="card hidden">
+    <h2>ドロボーの仲間選び</h2>
+    <p id="followerText"></p>
+    <div id="followerChoices" class="row wrap"></div>
+  </section>
+
+  <!-- 議論 -->
+  <section id="view-discussion" class="card hidden">
+    <h2>☀️ 朝 — 議論タイム</h2>
+    <p class="big">チーズが消えている…！</p>
+    <p>残り時間 <strong id="discTimer">3:00</strong> ／ 何時に起きたか、チーズがあったか、覗いたダイスなどを話し合ってください。下のチャットも使えます。</p>
+    <div id="discInfo"></div>
+    <button id="skipDiscBtn" class="hidden">ホスト：投票へ進む</button>
+  </section>
+
+  <!-- 投票 -->
+  <section id="view-voting" class="card hidden">
+    <h2>🗳️ 投票</h2>
+    <p id="voteInfo"></p>
+    <div id="voteChoices" class="row wrap"></div>
+    <p id="voteWait" class="hint"></p>
+  </section>
+
+  <!-- 結果 -->
+  <section id="view-result" class="card hidden">
+    <h2>結果</h2>
+    <p id="resultReason" class="big"></p>
+    <div id="resultDetail"></div>
+    <button id="againBtn" class="primary hidden">ホスト：ロビーに戻る</button>
+  </section>
+
+  <p id="notice" class="notice"></p>
+  <p id="gameError" class="error"></p>
+
+  <!-- チャット -->
+  <section id="chatBox" class="card hidden">
+    <h3>チャット</h3>
+    <div id="chatLog"></div>
+    <div class="row">
+      <input id="chatInput" maxlength="200" placeholder="メッセージを入力">
+      <button id="chatSendBtn">送信</button>
+    </div>
+  </section>
+</main>
+<script src="client.js"></script>
+</body>
+</html>

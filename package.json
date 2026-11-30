@@ -1,0 +1,1 @@
+{"dependencies":{"ws":"^8.18.0"},"description":"チーズは誰が食べた？（Cheese Thief）をオンラインで遊ぶための非公式ファンメイドサーバー","engines":{"node":">=18"},"main":"server.js","name":"cheese-thief-online","scripts":{"start":"node server.js"},"type":"commonjs","version":"1.0.0"}

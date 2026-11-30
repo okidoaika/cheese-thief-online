@@ -1,0 +1,36 @@
+* { box-sizing: border-box; }
+body { margin: 0; font-family: "Hiragino Sans", "Noto Sans JP", sans-serif; background: #17142b; color: #f5f0e1; }
+header { padding: 16px 20px; background: #241f45; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+header h1 { font-size: 20px; margin: 0; }
+header h1 span { color: #ffcf4d; font-size: 14px; }
+main { max-width: 720px; margin: 0 auto; padding: 16px; }
+.card { background: #262150; border: 1px solid #3d3577; border-radius: 14px; padding: 18px; margin-bottom: 16px; }
+.hidden { display: none !important; }
+button { background: #3d3577; color: #fff; border: none; border-radius: 10px; padding: 10px 16px; font-size: 15px; cursor: pointer; }
+button:hover { background: #4d4494; }
+button.primary { background: #e8a812; color: #241a00; font-weight: bold; }
+button.primary:hover { background: #ffbe2e; }
+button.mini { padding: 4px 10px; font-size: 12px; }
+button.selected { outline: 3px solid #ffcf4d; }
+input { background: #17142b; color: #fff; border: 1px solid #554da0; border-radius: 8px; padding: 9px 12px; font-size: 15px; width: 100%; margin-top: 4px; }
+label { display: block; margin: 10px 0; }
+label.check { display: flex; gap: 8px; align-items: center; }
+label.check input { width: auto; margin: 0; }
+.row { display: flex; gap: 8px; margin: 10px 0; }
+.row.wrap { flex-wrap: wrap; }
+.row input { flex: 1; margin: 0; }
+.players { list-style: none; padding: 0; }
+.players li { background: #17142b; border-radius: 8px; padding: 8px 12px; margin: 6px 0; }
+.big { font-size: 20px; font-weight: bold; }
+.lead { line-height: 1.7; }
+.hint { color: #b9b2e0; font-size: 13px; }
+.error { color: #ff8a8a; min-height: 1em; }
+.notice { color: #ffcf4d; font-weight: bold; }
+.role-card { font-size: 28px; text-align: center; background: #17142b; border: 2px dashed #e8a812; border-radius: 14px; padding: 28px 10px; margin: 12px 0; }
+.logbox { margin-top: 14px; font-size: 14px; color: #ffcf4d; white-space: pre-line; }
+#chatLog { height: 180px; overflow-y: auto; background: #17142b; border-radius: 8px; padding: 10px; font-size: 14px; line-height: 1.6; }
+#chatLog .system { color: #b9b2e0; font-style: italic; }
+.rules { line-height: 1.8; font-size: 14px; }
+table { border-collapse: collapse; width: 100%; margin-top: 10px; }
+th, td { border: 1px solid #3d3577; padding: 6px 10px; text-align: left; font-size: 14px; }
+hr { border-color: #3d3577; }
