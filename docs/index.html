@@ -192,6 +192,12 @@ hr { border-color: #3d3577; }
  * ホストの Peer ID: cheese-thief-online-v1-<ルームコード4文字>
  */
 const PEER_PREFIX = 'cheese-thief-online-v1-';
+const PEER_CONFIG = { host: '0.peerjs.com', port: 443, path: '/', secure: true };
+const MAX_PEER_ATTEMPTS = 3; // シグナリング接続は合計3回まで自動で試す
+const PEER_OPEN_TIMEOUT_MS = 10000; // この時間内に open しなければ接続失敗とみなす
+const PEER_RETRY_BACKOFF_MS = 2000; // リトライ間隔
+const NETWORK_ERROR_TEXT = 'PeerJSのシグナリングサーバーに接続できませんでした。通信環境を確認してもう一度お試しください。';
+const BROWSER_HINT_TEXT = 'アプリ内ブラウザではなく Safari / Chrome で直接開くと改善する場合があります';
 const $ = (id) => document.getElementById(id);
 
 let mode = null; // 'host' | 'guest'
@@ -218,11 +224,26 @@ function showError(text) { $('homeError').textContent = text; $('gameError').tex
 function peerErrorText(err) {
   if (err && err.type === 'peer-unavailable') return 'そのルームコードの部屋が見つかりませんでした（ホストが見つかりません）。';
   if (err && err.type === 'unavailable-id') return 'そのルームコードは使用中でした。もう一度「部屋を作る」を押してください。';
-  if (err && err.type === 'network') return 'PeerJSのシグナリングサーバーに接続できませんでした。通信環境を確認してもう一度お試しください。';
+  if (err && err.type === 'network') return NETWORK_ERROR_TEXT;
   return '接続エラーが発生しました' + (err && err.type ? `（${err.type}）` : '') + '。もう一度お試しください。';
+}
+function isSignalingError(err) { return !!err && (err.type === 'network' || err.type === 'server-error'); }
+function setRetryStatus(attempt) {
+  const text = `接続を再試行しています…（${attempt}/${MAX_PEER_ATTEMPTS}）`;
+  $('homeError').textContent = text;
+  $('notice').textContent = text;
+}
+function clearRetryStatus() { $('homeError').textContent = ''; $('notice').textContent = ''; }
+function showFinalNetworkError() {
+  setConnecting(false);
+  // 既存のネットワークエラー文 + ブラウザ変更のヒントを2行で表示
+  const html = escapeHtml(NETWORK_ERROR_TEXT) + '<br>' + escapeHtml(BROWSER_HINT_TEXT);
+  $('homeError').innerHTML = html;
+  $('gameError').innerHTML = html;
 }
 
 function onJoined() {
+  clearRetryStatus();
   $('roomInfo').classList.remove('hidden');
   $('roomCode').textContent = roomCode;
   $('chatBox').classList.remove('hidden');
@@ -657,12 +678,21 @@ function hostReceive(me, msg) {
         if (r.runoff && !r.runoff.includes(t.id)) return;
         r.votes.set(me.id, t.id);
         broadcastState(r);
-        if (r.votes.size >= r.players.length) tally(r);
+        checkVotingDone(r);
         break;
       }
       case 'playAgain': if (r.hostId === me.id && r.phase === 'result') { r.phase = 'lobby'; r.players.forEach((p) => { p.role = null; p.dice = null; p.follower = false; p.confirmed = p.bot; p.peekLog = []; }); r.votes.clear(); r.runoff = null; r.result = null; broadcastState(r); } break;
     }
   } catch (e) { console.error(e); }
+}
+
+// 切断中のゲスト（conn が null）を分母から外して進行判定する
+function activePlayers(r) { return r.players.filter((p) => p.bot || p.isLocal || p.conn); }
+function checkVotingDone(r) {
+  if (r.phase !== 'voting') return;
+  const active = activePlayers(r);
+  const activeVotes = active.filter((p) => r.votes.has(p.id)).length;
+  if (r.votes.size > 0 && activeVotes >= active.length) tally(r);
 }
 
 function hostOnGuestDisconnect(p) {
@@ -671,8 +701,16 @@ function hostOnGuestDisconnect(p) {
   if (room.phase === 'lobby') {
     room.players = room.players.filter((x) => x.id !== p.id);
   }
-  // 対戦中の切断はサーバー版と同様、プレイヤーを残して「切断中」表示にする
+  // 対戦中の切断はプレイヤーを残して「切断中」表示にする。
+  // ただしタイマーのない deal / voting で全員が止まらないよう、その場で進行を再判定する
+  if (room.phase === 'deal') {
+    p.confirmed = true; // 切断者は確認済み扱い
+    broadcastState(room);
+    if (room.players.every((x) => x.confirmed)) beginNight(room);
+    return;
+  }
   broadcastState(room);
+  if (room.phase === 'voting') checkVotingDone(room); // 切断者は棄権扱い
 }
 
 /* ================================================================
@@ -680,31 +718,88 @@ function hostOnGuestDisconnect(p) {
  * ホスト: Peer ID = cheese-thief-online-v1-<CODE> で待ち受け
  * ゲスト: 匿名 Peer を作り、ホストの ID へ接続して {type:'join'} を送る
  * ================================================================ */
-let createAttempts = 0;
+
+let connecting = false; // 部屋作成/参加の接続試行中はボタン連打を無効化する
+function setConnecting(on) {
+  connecting = on;
+  $('createBtn').disabled = on;
+  $('joinBtn').disabled = on;
+}
+
+let createAttempts = 0; // unavailable-id (コード衝突) の再試行回数
+let hostAttempt = 0; // シグナリング接続の試行回数 (1〜MAX_PEER_ATTEMPTS)
+let hostOpenTimer = null;
+let hostRetryTimer = null;
+let hostReconnectTried = false;
 
 function createRoom(name) {
+  if (connecting) return;
+  setConnecting(true);
+  if (peer) { try { peer.destroy(); } catch (e) {} peer = null; }
   mode = 'host';
-  const code = makeCode();
-  const p = new Peer(PEER_PREFIX + code);
+  hostAttempt = 0;
+  hostReconnectTried = false;
+  clearTimeout(hostRetryTimer);
+  attemptCreateRoom(name, true);
+}
+
+function attemptCreateRoom(name, countAttempt) {
+  if (countAttempt) hostAttempt += 1;
+  const attempt = hostAttempt;
+  const code = makeCode(); // リトライのたびに新しいコードを使う (衝突・混乱回避)
+  const p = new Peer(PEER_PREFIX + code, PEER_CONFIG);
   peer = p;
+  let settled = false; // open / 失敗 のどちらかで確定したら true
+  const fail = (err) => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(hostOpenTimer);
+    try { p.destroy(); } catch (e) {}
+    if (peer === p) peer = null;
+    if (attempt < MAX_PEER_ATTEMPTS) {
+      setRetryStatus(attempt + 1);
+      hostRetryTimer = setTimeout(() => { if (mode === 'host' && !room) attemptCreateRoom(name, true); }, PEER_RETRY_BACKOFF_MS);
+    } else {
+      showFinalNetworkError();
+    }
+  };
+  // 10秒以内に open しなければシグナリング失敗としてリトライする
+  hostOpenTimer = setTimeout(() => fail({ type: 'network' }), PEER_OPEN_TIMEOUT_MS);
   p.on('open', () => {
+    if (settled) return; // reconnect 時の再発火では部屋を作り直さない
+    settled = true;
+    clearTimeout(hostOpenTimer);
     createAttempts = 0;
+    hostAttempt = 0;
+    // ルームコードは open が発火してから初めて表示する (onJoined 経由)
     const hostId = nextPlayerId++;
     room = newRoom(code, hostId);
     hostPlayer = { id: hostId, name, conn: null, isLocal: true, bot: false, role: null, dice: null, follower: false, confirmed: false, peekLog: [] };
     room.players.push(hostPlayer);
+    setConnecting(false);
     handleIncoming({ type: 'joined', code, playerId: hostId });
     broadcastState(room);
   });
   p.on('connection', (conn) => hostOnConnection(conn));
+  p.on('disconnected', () => {
+    // シグナリングソケットが切れたら、ロビー中なら一度だけ再接続を試みる
+    if (room && room.phase === 'lobby' && !hostReconnectTried) {
+      hostReconnectTried = true;
+      try { p.reconnect(); } catch (e) {}
+    }
+  });
   p.on('error', (err) => {
     if (err && err.type === 'unavailable-id' && createAttempts < 5) {
-      // コードが他のホストと衝突 → 別のコードで再試行
+      // コードが他のホストと衝突 → 別のコードで再試行 (シグナリング試行回数には数えない)
       createAttempts += 1;
+      settled = true;
+      clearTimeout(hostOpenTimer);
       try { p.destroy(); } catch (e) {}
-      createRoom(name);
+      attemptCreateRoom(name, false);
       return;
     }
+    if (!room && isSignalingError(err)) { fail(err); return; }
+    if (!room) { settled = true; clearTimeout(hostOpenTimer); setConnecting(false); }
     showError(peerErrorText(err));
   });
 }
@@ -732,21 +827,93 @@ function hostOnConnection(conn) {
   conn.on('error', () => { if (player) hostOnGuestDisconnect(player); });
 }
 
+let guestAttempt = 0; // シグナリング接続の試行回数 (1〜MAX_PEER_ATTEMPTS)
+let guestOpenTimer = null;
+let guestRetryTimer = null;
+let guestReconnectTried = false;
+
 function joinRoom(name, code) {
+  if (connecting) return;
+  setConnecting(true);
+  if (peer) { try { peer.destroy(); } catch (e) {} peer = null; }
   mode = 'guest';
-  const p = new Peer();
+  guestAttempt = 0;
+  guestReconnectTried = false;
+  clearTimeout(guestRetryTimer);
+  attemptJoinRoom(name, code);
+}
+
+function attemptJoinRoom(name, code) {
+  guestAttempt += 1;
+  const attempt = guestAttempt;
+  const p = new Peer(undefined, PEER_CONFIG); // リトライのたびに新しい匿名 Peer を作る
   peer = p;
-  let errorShown = false;
-  const fail = (err) => { if (!errorShown) { errorShown = true; showError(peerErrorText(err)); } };
+  let opened = false; // peer が open したか
+  let joined = false; // ホストへの接続が開き join を送れたか (= この試行は成功)
+  let failed = false; // この試行が失敗確定したか
+  let gaveUp = false; // peer-unavailable 等、リトライしない失敗が起きたか
+  let conn = null;
+  const failSignaling = (err) => {
+    if (failed || joined || gaveUp) return;
+    failed = true;
+    clearTimeout(guestOpenTimer);
+    if (guestConn === conn) guestConn = null;
+    try { p.destroy(); } catch (e) {}
+    if (peer === p) peer = null;
+    if (attempt < MAX_PEER_ATTEMPTS) {
+      setRetryStatus(attempt + 1);
+      guestRetryTimer = setTimeout(() => { if (mode === 'guest' && peer === null) attemptJoinRoom(name, code); }, PEER_RETRY_BACKOFF_MS);
+    } else {
+      showFinalNetworkError();
+    }
+  };
+  // 10秒以内にホストへの接続が開かなければシグナリング失敗としてリトライする
+  guestOpenTimer = setTimeout(() => failSignaling({ type: 'network' }), PEER_OPEN_TIMEOUT_MS);
   p.on('open', () => {
-    guestConn = p.connect(PEER_PREFIX + code, { reliable: true });
-    guestConn.on('open', () => { guestConn.send({ type: 'join', name }); });
-    guestConn.on('data', (msg) => handleIncoming(msg));
-    guestConn.on('close', () => { showError('ホストとの接続が切れました。ホストが部屋を閉じた可能性があります。ページを再読み込みしてください。'); });
-    guestConn.on('error', (err) => fail(err));
+    if (opened || failed || gaveUp) return; // reconnect 時の再発火では接続を作り直さない
+    opened = true;
+    conn = p.connect(PEER_PREFIX + code, { reliable: true });
+    guestConn = conn;
+    conn.on('open', () => {
+      if (failed || gaveUp) return;
+      joined = true;
+      setConnecting(false);
+      clearTimeout(guestOpenTimer);
+      guestAttempt = 0;
+      conn.send({ type: 'join', name });
+    });
+    conn.on('data', (msg) => handleIncoming(msg));
+    conn.on('close', () => { showError('ホストとの接続が切れました。ホストが部屋を閉じた可能性があります。ページを再読み込みしてください。'); });
+    conn.on('error', (err) => {
+      if (!joined && !gaveUp) failSignaling(err);
+      else if (joined) showError(peerErrorText(err));
+    });
   });
-  p.on('error', (err) => fail(err));
-  p.on('disconnected', () => { showError('PeerJSのシグナリングサーバーとの接続が切れました。ページを再読み込みしてください。'); });
+  p.on('error', (err) => {
+    if (err && err.type === 'peer-unavailable') {
+      // 部屋が見つからない場合はリトライせず、即座に知らせる
+      if (!joined && !failed) {
+        gaveUp = true;
+        failed = true;
+        clearTimeout(guestOpenTimer);
+        setConnecting(false);
+        showError(peerErrorText(err));
+      }
+      return;
+    }
+    if (!joined && isSignalingError(err)) { failSignaling(err); return; }
+    if (!joined) { failed = true; clearTimeout(guestOpenTimer); setConnecting(false); }
+    showError(peerErrorText(err));
+  });
+  p.on('disconnected', () => {
+    if (!joined && !failed && !gaveUp && !guestReconnectTried) {
+      // 参加前なら一度だけシグナリング再接続を試みる (成否はタイムアウトが最終判定)
+      guestReconnectTried = true;
+      try { p.reconnect(); } catch (e) {}
+      return;
+    }
+    if (joined) showError('PeerJSのシグナリングサーバーとの接続が切れました。ページを再読み込みしてください。');
+  });
 }
 
 /* ============ UI イベント ============ */
